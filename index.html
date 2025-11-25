@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>手上落雪小游戏</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+      color: #fff;
+      font-family: sans-serif;
+    }
+
+    #video {
+      position: fixed;
+      right: 10px;
+      bottom: 10px;
+      width: 240px;
+      border-radius: 8px;
+      border: 2px solid #fff;
+      z-index: 2;
+    }
+
+    #canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 1;
+    }
+
+    #tip {
+      position: fixed;
+      left: 10px;
+      top: 10px;
+      z-index: 3;
+      background: rgba(0, 0, 0, 0.5);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div id="tip">把手伸到摄像头前，看看手上会不会“下雪”❄</div>
+  <video id="video" class="input_video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+
+  <!-- MediaPipe 依赖 -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <script>
+    const videoEl = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    const snowflakes = [];
+    let handX = null;
+    let handY = null;
+
+    class Snowflake {
+      constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.radius = 2 + Math.random() * 3;
+        this.speedY = 1 + Math.random() * 2;
+        this.speedX = (Math.random() - 0.5) * 1;
+        this.alpha = 0.7 + Math.random() * 0.3;
+      }
+
+      update() {
+        this.y += this.speedY;
+        this.x += this.speedX;
+      }
+
+      draw(ctx) {
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      isOffScreen(height) {
+        return this.y - this.radius > height;
+      }
+    }
+
+    function spawnSnowAtHand() {
+      if (handX == null || handY == null) return;
+      for (let i = 0; i < 4; i++) {
+        const offsetX = (Math.random() - 0.5) * 50;
+        const offsetY = (Math.random() - 0.5) * 20;
+        snowflakes.push(new Snowflake(handX + offsetX, handY + offsetY));
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      spawnSnowAtHand();
+      for (let i = snowflakes.length - 1; i >= 0; i--) {
+        const flake = snowflakes[i];
+        flake.update();
+        flake.draw(ctx);
+        if (flake.isOffScreen(canvas.height)) {
+          snowflakes.splice(i, 1);
+        }
+      }
+    }
+
+    const hands = new Hands({
+      locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+      }
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.5
+    });
+
+    hands.onResults(onResults);
+
+    function onResults(results) {
+      if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+        handX = null;
+        handY = null;
+        return;
+      }
+      const landmarks = results.multiHandLandmarks[0];
+      const indexTip = landmarks[8];
+      const xNorm = indexTip.x;
+      const yNorm = indexTip.y;
+      handX = xNorm * canvas.width;
+      handY = yNorm * canvas.height;
+    }
+
+    const camera = new Camera(videoEl, {
+      onFrame: async () => {
+        await hands.send({ image: videoEl });
+      },
+      width: 640,
+      height: 480
+    });
+
+    camera.start();
+    animate();
+  </script>
+</body>
+</html>
